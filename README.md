@@ -4,15 +4,16 @@
 
 ### A human-in-the-loop control layer for AI agent actions
 
-Review proposed actions, enforce workspace policies, assess operational risk, and keep an auditable record before an agent changes files.
+Review AI-proposed file operations, apply backend policy checks, require human approval, and keep an auditable record of execution.
 
 [![Python](https://img.shields.io/badge/Python-3.13%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![React](https://img.shields.io/badge/Frontend-React-61DAFB?logo=react&logoColor=20232A)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/Language-TypeScript-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Status](https://img.shields.io/badge/Status-Active%20development-orange)](#project-status)
+[![Tests](https://img.shields.io/badge/Backend%20tests-74%20passing-brightgreen)](#running-tests)
+[![Project](https://img.shields.io/badge/Type-Portfolio%20project-blue)](#overview)
 
-[Overview](#overview) · [Features](#current-capabilities) · [Architecture](#how-it-works) · [Setup](#getting-started) · [Tests](#running-tests) · [Roadmap](#roadmap)
+[Overview](#overview) · [Features](#features) · [Architecture](#how-it-works) · [Setup](#getting-started) · [Tests](#running-tests) · [API](#api-overview)
 
 </div>
 
@@ -20,57 +21,60 @@ Review proposed actions, enforce workspace policies, assess operational risk, an
 
 ## Overview
 
-AI agents can take actions through tools and external services. Those actions may change files, move information, or affect resources a user cares about. Agent Oversight Workbench is being built as a control point between an AI agent and the actions it proposes.
+AI agents can use tools to change files and affect resources that matter to users. Agent Oversight Workbench demonstrates a practical way to place a human-controlled review step between an AI agent and file operations.
 
-The current prototype accepts a natural-language instruction, uses Gemini to turn it into a structured file-operation proposal, checks the proposal against deterministic backend policies, assigns an initial risk level, and places permitted actions in a human approval queue. An approved action can then be executed inside a dedicated local workspace. Decisions and execution results are recorded in SQLite.
+A user describes a task in natural language. Gemini turns the instruction into a structured proposal. The backend independently validates the proposal, assesses its initial operational risk, and adds permitted actions to an approval queue. A user must approve the action and explicitly confirm execution before the file operation runs inside that user's workspace.
 
-**The project is currently a local development prototype.** Cloud authentication and multi-user support are under development; the backend is not yet ready for public or production use.
+The application includes Supabase authentication, per-user action authorization, separate user workspaces, and decision and execution history. It is built as a **portfolio project and local demonstration**, not as a production SaaS platform.
 
-## Current capabilities
+## Features
 
-| Capability | Current implementation |
+| Area | What the application does |
 |---|---|
-| AI action proposals | Gemini converts a user's instruction into a structured proposal. |
+| AI action proposals | Uses Gemini to turn natural-language instructions into structured file-operation proposals. |
 | Supported operations | Copy, move, and rename files. |
-| Policy checks | Backend rules validate supported operations and workspace paths before an action enters the queue. |
-| Workspace boundaries | Path validation rejects unsafe paths, including attempts to escape the dedicated workspace. |
-| Risk assessment | Initial rule-based classification: copy = low; move and rename = medium. |
-| Human approval | Users can approve or reject proposals before execution. |
-| Execution confirmation | Approved file operations require a separate confirmation step. |
-| Execution tracking | Actions record not-started, running, completed, or failed execution states. |
-| Audit history | Approval/rejection decisions and execution outcomes are stored in SQLite. |
-| Duplicate prevention | Identical pending or approved-but-not-yet-executed proposals are checked before insertion. |
+| Independent policy checks | Backend rules validate the proposed operation and its paths independently of the AI model. |
+| Workspace boundaries | Gives authenticated users separate workspaces and rejects unsafe paths, including traversal and paths that resolve outside the workspace. |
+| Authentication | Uses Supabase Auth for registration, sign-in, and session management; FastAPI verifies tokens on protected requests. |
+| User-level authorization | Filters actions and history by the authenticated user's ID and checks ownership before decisions or execution. |
+| Human approval | Users approve or reject each permitted proposal before execution. |
+| Execution confirmation | An approved operation requires a separate confirmation in the interface. |
+| Risk indication | Displays an initial rule-based risk level and review recommendation. |
+| Execution tracking | Tracks not-started, running, completed, and failed states. |
+| Audit history | Stores approval/rejection decisions and execution outcomes in SQLite. |
+| Duplicate prevention | Checks for an identical pending or not-yet-executed proposal belonging to the same user. |
 
-Risk levels are currently simple operation-based labels, not a comprehensive assessment of data sensitivity, impact, scope, or reversibility. All permitted actions still require human approval. A risk label does not override a policy restriction.
+**Risk assessment is intentionally basic:** copy operations are classified as low risk, while move and rename operations are classified as medium risk. These labels are operation-based indicators, not a comprehensive assessment of data sensitivity or business impact. Policy restrictions and human approval still apply.
 
 ## How it works
 
 ```mermaid
 flowchart TD
-    A[User describes a task] --> B[Gemini creates a structured proposal]
-    B --> C[Proposal validation]
+    A[User signs in and describes a task] --> B[Gemini creates a structured proposal]
+    B --> C[Validate proposal against user's workspace]
     C --> D{Backend policy allows it?}
     D -- No --> E[Return clarification or policy block]
-    D -- Yes --> F[Assess initial risk level]
-    F --> G[Save proposal in SQLite]
-    G --> H[Human reviews proposal]
-    H --> I{Decision}
-    I -- Reject --> J[Record rejection in audit log]
+    D -- Yes --> F[Assess initial risk]
+    F --> G[Save user-owned action in SQLite]
+    G --> H[User reviews proposal]
+    H --> I{Approve or reject?}
+    I -- Reject --> J[Record rejection]
     I -- Approve --> K[Record approval]
     K --> L[User confirms execution]
-    L --> M[Executor checks and performs file operation]
+    L --> M[Revalidate paths and execute in user's workspace]
     M --> N[Record execution result]
 ```
 
 ### Main components
 
-- **React + TypeScript frontend** — dashboard, proposal form, approval queue, risk details, decision history, and execution history.
-- **FastAPI backend** — API endpoints and orchestration of proposal, policy, risk, approval, and execution flows.
-- **AI service** — uses the Google GenAI SDK to generate structured proposals from user instructions and workspace inventory.
+- **React + TypeScript frontend** — dashboard, authentication screens, AI instruction form, approval queue, risk details, and activity history.
+- **Supabase Auth** — registration, sign-in, and access-token sessions.
+- **FastAPI backend** — protected API endpoints, token verification, ownership checks, and orchestration of the workflow.
+- **AI service** — uses the Google GenAI SDK to generate structured proposals using the current user's workspace inventory.
 - **Policy engine** — makes deterministic allow/block decisions independently of the AI model.
-- **Workspace path validation and executor** — constrain file operations to the dedicated workspace and perform supported operations.
-- **Risk assessment module** — assigns an initial risk level and human-review recommendation based on the operation type.
-- **SQLite** — persists actions, approval decisions, and execution history in the local prototype.
+- **Workspace path validation and executor** — validates paths and performs the supported file operations within the selected workspace.
+- **Risk assessment module** — assigns an initial operation-based risk level and review recommendation.
+- **SQLite** — stores actions, decisions, and execution history for the local application.
 
 ## Technology stack
 
@@ -79,14 +83,14 @@ flowchart TD
 | Frontend | React, TypeScript, Vite |
 | Backend | Python, FastAPI, Pydantic, Uvicorn |
 | AI proposal generation | Google GenAI SDK (Gemini) |
-| Policy and execution | Python modules with workspace path validation |
+| Authentication | Supabase Auth, PyJWT |
+| Policy and execution | Python, workspace path validation |
 | Local persistence | SQLite |
-| Testing | pytest |
-| Cloud authentication work in progress | Supabase Auth (frontend integration in progress) |
+| Backend testing | pytest, FastAPI TestClient, HTTPX |
 
 ## Getting started
 
-These instructions run the current local prototype on your machine. They are not cloud deployment instructions.
+These steps run the application locally. This repository does not currently provide a hosted demo.
 
 ### Prerequisites
 
@@ -94,7 +98,7 @@ These instructions run the current local prototype on your machine. They are not
 - Node.js 22 or a compatible version for the installed Vite toolchain
 - npm
 - A Gemini API key from [Google AI Studio](https://aistudio.google.com/)
-- Supabase project credentials for the authentication work currently being integrated
+- A Supabase project with email/password authentication enabled
 
 ### 1. Clone the repository
 
@@ -103,7 +107,9 @@ git clone https://github.com/pantpujan017/agent-oversight-workbench.git
 cd agent-oversight-workbench
 ```
 
-### 2. Set up the backend
+### 2. Configure and start the backend
+
+From the repository root, run:
 
 ```powershell
 cd backend
@@ -112,15 +118,16 @@ python -m venv .venv
 python -m pip install -r requirements-dev.txt
 ```
 
-Create `backend/.env`:
+Create a file named `backend/.env`:
 
 ```dotenv
 GEMINI_API_KEY=your_gemini_api_key
-# Optional: defaults to the model configured in ai_service.py
 GEMINI_MODEL=gemini-3.5-flash-lite
+SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
+SUPABASE_PUBLISHABLE_KEY=your_supabase_publishable_key
 ```
 
-Keep this file private. Do not commit API keys or other secrets.
+Use your own credentials. Keep `backend/.env` private and never commit it. Do not put a Supabase secret/service-role key in frontend variables or source code.
 
 Start the backend from the `backend` directory:
 
@@ -128,18 +135,18 @@ Start the backend from the `backend` directory:
 python -m uvicorn main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-The API health endpoint is available at `http://127.0.0.1:8000/health`, and the interactive API documentation is at `http://127.0.0.1:8000/docs`.
+The API health endpoint is available at `http://127.0.0.1:8000/health`. Interactive API documentation is available at `http://127.0.0.1:8000/docs`.
 
-### 3. Set up the frontend
+### 3. Configure and start the frontend
 
-Open a second terminal:
+Open a second terminal at the repository root:
 
 ```powershell
 cd frontend
-npm install
+npm ci
 ```
 
-Create `frontend/.env.local` with your own local values:
+Create `frontend/.env.local`:
 
 ```dotenv
 VITE_API_URL=http://127.0.0.1:8000
@@ -147,7 +154,7 @@ VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
 VITE_SUPABASE_PUBLISHABLE_KEY=your_supabase_publishable_key
 ```
 
-The Supabase variables are used by the frontend authentication integration. Use only the Supabase publishable key in browser code. Never put a Supabase secret/service-role key in a `VITE_` variable or frontend source code.
+In your Supabase project, enable the email/password sign-in method and configure the local application URL/redirect allow-list for `http://localhost:5173`.
 
 Start the frontend:
 
@@ -155,112 +162,98 @@ Start the frontend:
 npm run dev
 ```
 
-Open `http://localhost:5173` in your browser.
-
-> **Authentication status:** The Supabase registration/login interface and frontend session integration are being developed. FastAPI JWT verification, per-user authorization, and per-user workspace/data isolation must be completed before this application is exposed to public users.
+Open `http://localhost:5173` in your browser, then create an account or sign in.
 
 ## Running tests
 
-From the `backend` directory, with the virtual environment activated:
+### Backend tests
+
+From the `backend` directory with the virtual environment activated:
 
 ```powershell
 python -m pytest -v -rs
 ```
 
-The latest recorded full-suite result during development is **49 passed**. Run the command locally to verify the current checkout; test totals may change as the project evolves.
+**Latest verified local result during development: 74 passed.** The suite includes policy and execution checks, authentication tests, multi-user isolation tests, and HTTP-level endpoint tests. Run the command on your own checkout to verify its current result.
 
-To run the frontend production build, from `frontend`:
+### Frontend production build
+
+From the `frontend` directory:
 
 ```powershell
 npm run build
 ```
 
+The frontend build was verified successfully during development.
+
 ## API overview
 
-The current local backend exposes these main routes:
-
-| Method | Route | Purpose |
-|---|---|---|
-| `GET` | `/health` | Backend health check. |
-| `GET` | `/actions` | Retrieve action proposals and their states. |
-| `POST` | `/proposals` | Generate and queue an AI action proposal. |
-| `POST` | `/actions/{action_id}/decision` | Approve or reject a pending action. |
-| `POST` | `/actions/{action_id}/execute` | Execute an approved action after confirmation. |
-| `GET` | `/audit-log` | Retrieve approval/rejection history. |
-| `GET` | `/execution-log` | Retrieve file execution history. |
-
-The routes above describe the current prototype API. Backend authentication and user-level access control are not yet complete; do not treat these endpoints as protected in a public deployment.
+| Method | Route | Purpose | Access |
+|---|---|---|---|
+| `GET` | `/` | Basic backend information. | Public |
+| `GET` | `/health` | Backend health check. | Public |
+| `GET` | `/actions` | Retrieve the signed-in user's actions. | Authenticated |
+| `POST` | `/proposals` | Generate and queue an AI action proposal. | Authenticated |
+| `POST` | `/actions/{action_id}/decision` | Approve or reject an owned pending action. | Authenticated |
+| `POST` | `/actions/{action_id}/execute` | Execute an owned, approved action. | Authenticated |
+| `GET` | `/audit-log` | Retrieve the signed-in user's decision history. | Authenticated |
+| `GET` | `/execution-log` | Retrieve the signed-in user's execution history. | Authenticated |
 
 ## Project structure
 
 ```text
 agent-oversight-workbench/
 ├── backend/
-│   ├── agent_workspace/          # Local sandbox workspace for file operations
-│   ├── tests/                    # Automated backend tests
-│   ├── ai_service.py             # Gemini proposal generation and validation
-│   ├── executor.py               # Supported file operations
-│   ├── main.py                   # FastAPI app, routes, and SQLite persistence
-│   ├── policy.py                 # Deterministic action policy checks
-│   ├── risk_assessment.py        # Initial operation-based risk classification
-│   ├── workspace_paths.py        # Workspace path validation
-│   ├── requirements.txt          # Runtime Python dependencies
-│   └── requirements-dev.txt      # Runtime and development dependencies
+│   ├── tests/
+│   │   ├── test_auth.py
+│   │   ├── test_http_security.py
+│   │   ├── test_user_isolation.py
+│   │   └── ...
+│   ├── auth.py                 # Supabase token verification
+│   ├── ai_service.py           # Gemini proposals and workspace validation
+│   ├── executor.py             # Supported file operations
+│   ├── main.py                 # FastAPI routes and SQLite persistence
+│   ├── policy.py                # Deterministic policy checks
+│   ├── risk_assessment.py      # Initial operation-based risk labels
+│   ├── workspace_paths.py      # Per-user workspace and path validation
+│   ├── requirements.txt        # Runtime dependencies
+│   └── requirements-dev.txt    # Runtime and test dependencies
 ├── frontend/
 │   ├── src/
-│   │   ├── lib/                  # Shared frontend clients
-│   │   ├── App.tsx               # Main dashboard
-│   │   └── Auth.tsx              # Registration/login interface
+│   │   ├── lib/
+│   │   │   └── supabaseClient.ts
+│   │   ├── App.tsx              # Main dashboard and session handling
+│   │   └── Auth.tsx             # Registration and login interface
 │   ├── package.json
-│   └── .env.local                # Local frontend configuration (not committed)
+│   └── package-lock.json
 └── README.md
 ```
 
-Local databases, virtual environments, API credentials, and user-specific configuration should remain out of version control.
+The SQLite database, user workspaces, virtual environments, and local environment files are created or configured locally and should not be committed.
 
-## Security and current limitations
+## Security notes and project boundaries
 
-This project is actively developed and should be treated as a **local prototype**, not a production security boundary.
+This is a **portfolio demonstration**, not a production-ready security product. The project demonstrates several practical safeguards:
 
-Before a public/cloud release, the following work is required:
+- Protected API routes verify Supabase access tokens.
+- Action and history queries are scoped to the authenticated user.
+- Decision and execution endpoints check action ownership.
+- User workspaces are separated by authenticated user ID.
+- Path validation rejects traversal and paths that resolve outside the selected workspace.
+- The executor only supports copy, move, and rename operations and rechecks paths before execution.
+- A permitted operation still requires human approval and a separate execution confirmation.
 
-- Verify Supabase access tokens in FastAPI on every protected request.
-- Enforce ownership checks for actions, audit records, and execution records.
-- Give each user an isolated workspace and prevent cross-user file access.
-- Replace or migrate local SQLite persistence to a cloud-ready database such as PostgreSQL.
-- Configure production CORS, secrets management, email delivery, rate limits, and secure deployment settings.
-- Add robust execution recovery, concurrency controls, and operational monitoring.
-- Review the executor's filesystem boundary and threat model before handling real user data.
+The application is designed for local demonstrations with non-sensitive sample files. It uses local SQLite persistence and local filesystem workspaces. It has not undergone an independent security audit or production threat-model review. Do not use it to process sensitive or production data.
 
-The current prototype uses a local SQLite database and a dedicated local workspace under `backend/agent_workspace`. Do not use it to process sensitive or production data.
+## What this project demonstrates
 
-## Roadmap
-
-- [x] Gemini-based structured action proposals
-- [x] Deterministic policy checks for supported file operations
-- [x] Workspace path validation
-- [x] Human approval and rejection workflow
-- [x] Controlled local file execution
-- [x] Decision and execution history
-- [x] Initial risk classification and dashboard display
-- [x] Automated backend test suite (49 passed in the latest recorded run)
-- [ ] Complete Supabase registration, login, and session handling
-- [ ] Verify JWTs in FastAPI and enforce per-user authorization
-- [ ] Isolate user data and workspaces
-- [ ] Migrate persistence to a managed cloud database
-- [ ] Add configurable policies and richer risk factors
-- [ ] Add integrations for external tools and services
-- [ ] Deploy and harden the cloud SaaS application
-
-## Contributing
-
-Issues and focused pull requests are welcome. Before opening a pull request:
-
-1. Explain the problem or proposed improvement.
-2. Keep security-sensitive changes narrowly scoped and documented.
-3. Add or update tests for changed behaviour.
-4. Run the backend test suite and frontend production build.
-5. Never include `.env` files, API keys, service-role keys, databases, or virtual environments.
+- Integrating an LLM into a structured application workflow without allowing the model to execute file operations directly.
+- Separating AI proposal generation from deterministic backend policy enforcement.
+- Building authenticated APIs with user-level authorization.
+- Applying workspace boundaries to file operations.
+- Designing human approval, execution confirmation, and audit-history workflows.
+- Testing backend behavior at both function and HTTP levels.
+- Connecting a React/TypeScript frontend to a Python/FastAPI backend.
 
 ## License
 
