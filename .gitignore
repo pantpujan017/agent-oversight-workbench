@@ -40,3 +40,9 @@ backend/agent_workspace/
 
 # Database backups
 *.db.backup-*
+
+# Local user workspaces
+backend/user_workspaces/
+
+# Local user workspaces
+backend/user_workspaces/
